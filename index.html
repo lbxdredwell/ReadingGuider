@@ -62,6 +62,45 @@ const norm=p=>{const o=[];for(const s of p.split('/')){if(s==='..')o.pop();else 
 const dec=s=>{try{return decodeURIComponent(s)}catch(e){return s}};
 const dir=p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'';
 const xml=(s,t)=>new DOMParser().parseFromString(s,t||'application/xml');
+const NW='one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|thirty|forty|fifty';
+const MK={arab:/^(\d{1,3})\.?$/,rom:/^([IVXLC]{1,8})\.?$/,word:new RegExp('^('+NW+')\\.?$','i'),kw:new RegExp('^(?:chapter|ch\\.?)\\s+(\\d{1,3}|[IVXLC]{1,8}|'+NW+')\\b[.:]?(?:\\s+\\S.{0,50})?$','i')};
+function chain(c){const out=[];let exp=1;
+ for(const x of c){
+  if(x.v===1&&out.length<3){out.length=0;out.push(x);exp=2;continue}
+  if(x.v===exp||(x.v>exp&&x.v<=exp+2&&out.length>=2)){out.push(x);exp=x.v+1}
+  else if(x.v===1&&out.length>=3){out.push(x);exp=2}}
+ return out}
+function markers(raws,cum,total){
+ const cands=[];
+ raws.forEach((h,fi)=>{let li=0,lw=0,m;
+  const re=/<(p|div|h[1-6])\b[^>]*>((?:(?!<(?:p|div|h[1-6])\b)[\s\S])*?)<\/\1>/gi;
+  while((m=re.exec(h))){
+   if(m[2].length>400)continue;
+   const tx=dent(m[2].replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
+   if(!tx||tx.length>70)continue;
+   for(const f in MK){const k=tx.match(MK[f]);if(!k)continue;
+    const v=toInt(k[1]);if(v==null||v<1||v>200)continue;
+    lw+=wc(h.slice(li,m.index));li=m.index;cands.push({f,v,tx,pos:cum[fi]+lw});break}}});
+ let best=[];
+ for(const f in MK){let ch=chain(cands.filter(c=>c.f===f));
+  ch=ch.filter((x,i)=>(i?x.pos-ch[i-1].pos:1e9)>=40&&(i+1<ch.length?ch[i+1].pos-x.pos:total-x.pos)>=40);
+  const runs=[];let cur=[];for(const x of ch){if(x.v===1&&cur.length){runs.push(cur);cur=[]}cur.push(x)}if(cur.length)runs.push(cur);
+  ch=runs.filter(r=>r.length>=4&&r.slice(1).map((x,i)=>x.pos-r[i].pos).sort((a,b)=>a-b)[(r.length-1)>>1]>=150).flat();
+  if(ch.length>best.length)best=ch}
+ return best.length>=4?best:[]}
+function recover(ents,raws,cum,total){
+ const T0=15000,spans=[],g=ents.length?ents[0].pos:total;
+ if(g>T0)spans.push({a:0,b:g,own:null});
+ ents.forEach((e,i)=>{const b=i+1<ents.length?ents[i+1].pos:total;
+  if(b-e.pos>T0&&!((e.k==='back'||e.k==='front')&&b-e.pos<=.5*total))spans.push({a:e.pos,b,own:e})});
+ if(!spans.length)return;
+ const mk=markers(raws,cum,total);if(!mk.length)return;
+ const add=[];
+ for(const s of spans){
+  const ms=mk.filter(m=>m.pos>=s.a&&m.pos<s.b&&!ents.some(e=>(e.k==='chap'||e.k==='named')&&Math.abs(e.pos-m.pos)<=300));
+  if(ms.length>=3)ms.forEach(m=>add.push({k:'chap',n:m.v,t:m.tx,raw:m.tx,depth:s.own?s.own.depth+1:0,pos:m.pos,found:1}))}
+ if(add.length){ents.push(...add);ents.sort((a,b)=>a.pos-b.pos)}
+}
 async function load(file){
  const z=await JSZip.loadAsync(file);
  const rd=async p=>{const f=z.file(p);return f?f.async('string'):''};
@@ -87,7 +126,7 @@ async function load(file){
   const i=idx[p];let off=0;
   if(frag){const m=raws[i].search(new RegExp('<[^>]*\\b(?:id|name)=["\']'+frag.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'["\']'));if(m>0)off=wc(raws[i].slice(0,m))}
   ents.push({...cls(t.title),depth:t.depth,pos:cum[i]+off,raw:t.title})}
- ents.sort((a,b)=>a.pos-b.pos);
+ ents.sort((a,b)=>a.pos-b.pos);recover(ents,raws,cum,total);
  ents.forEach((e,i)=>{const n=ents[i+1],kw=/^(?:chapter|ch\.?)\b/i;if(e.k==='chap'&&!kw.test(e.t)&&n&&n.depth>e.depth&&n.k==='chap'&&kw.test(n.t))e.k='part'});
  ents.forEach((e,i)=>e.words=(i+1<ents.length?ents[i+1].pos:total)-e.pos);
  return{title,total,ents}
@@ -137,13 +176,15 @@ function plan(ents,total,cap,minD,opt){opt=opt||{};const T=opt.T||total,inv=opt.
  const kmin=Math.max(1,Math.ceil((end-start)/cap));
  if(units.length&&cuts.length>kmin+1){const alt=even(start,end,kmin,hard,cap);if(alt)cuts=alt}
  if(!units.length){const alt=even(start,end,kmin,[],cap);if(alt)cuts=alt}
+ const cw=like.filter(u=>u.k==='chap').map(agg).sort((a,b)=>a-b),med=cw.length?cw[cw.length>>1]:0;
  const hs=new Set(hard),dup={};like.forEach(u=>{if(u.k==='chap')dup[u.label]=(dup[u.label]||0)+1});
  const pct=c=>Math.round(100*inv(c)/T)+'%',secs=[];let s=start;
  for(const c of cuts){const prev=like.filter(u=>u.pos<c),u=prev[prev.length-1];let lab;
   if(!u)lab=pct(c);
   else if(c===end||hs.has(c)){lab=u.label;if(c===end&&!lab){const b=prev.filter(x=>x.k!=='titled');lab=b.length?b[b.length-1].label:pct(c)}
    if(u.k==='chap'&&dup[lab]>1)lab+=' ('+pct(c)+')'}
-  else lab=u.label&&(u.k==='chap'||(u.k==='titled'&&agg(u)<=1.5*cap))?u.label+' ('+pct(c)+')':pct(c);
+  else lab=u.label&&((u.k==='chap'&&agg(u)<=Math.max(1.5*cap,4*med))||(u.k==='titled'&&agg(u)<=1.5*cap))?u.label+' ('+pct(c)+')':pct(c);
+  if(u&&u.k==='chap'&&(c===end||hs.has(c))&&agg(u)>Math.max(1.5*cap,4*med))lab=pct(c);
   secs.push({words:c-s,from:Math.round(100*invS(s)/T),to:Math.round(100*inv(c)/T),lab});s=c}
  secs.start=start;secs.end=end;return secs
 }
@@ -220,7 +261,7 @@ function card(b,multi){
    const lb=el('label','cr'+(on?'':' off'));lb.style.paddingLeft=(10+Math.min(r.depth,4)*14)+'px';
    const cb=el('input');cb.type='checkbox';cb.checked=on;
    cb.addEventListener('change',()=>{toggle(b,i,cb.checked);refresh(b)});
-   lb.append(cb,el('span','k',KIND[r.k]||r.k),el('span','tt',(r.raw||'').replace(/\s+/g,' ').trim()||'(untitled)'),el('span','n',r.words.toLocaleString()));
+   lb.append(cb,el('span','k',KIND[r.k]||r.k),el('span','tt',((r.raw||'').replace(/\s+/g,' ').trim()||'(untitled)')+(r.found?' · found in text':'')),el('span','n',r.words.toLocaleString()));
    list.append(lb)});
   const bar=el('div','bar'),all=el('button',0,'Include everything'),rs=el('button',0,'Reset to automatic');
   all.addEventListener('click',()=>{b.off=new Set();b.cap=null;refresh(b)});
