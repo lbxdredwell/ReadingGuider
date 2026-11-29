@@ -16,25 +16,23 @@ input[type=file],input[type=number]{width:100%;font:inherit;color:var(--fg);back
 button{font:inherit;background:var(--acc);color:var(--bg);border:0;border-radius:8px;padding:10px 14px;margin-top:10px}
 textarea{width:100%;min-height:90px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 .t{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-#msg{color:var(--mut)}
+#msg{color:var(--mut)}div.s{color:var(--mut);font-size:.92rem;margin:0 0 6px}summary{cursor:pointer;color:var(--mut);margin-top:12px}.cl{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}.cr{display:flex;gap:8px;align-items:center;margin:0;padding:8px 10px;border-bottom:1px solid var(--line);font-size:.88rem;color:var(--fg);white-space:nowrap}.cr input{margin:0;flex:none;width:18px;height:18px}.cr .k{color:var(--mut);font-size:.72rem;min-width:3.8em}.cr .tt{flex:1;overflow:hidden;text-overflow:ellipsis}.cr .n{color:var(--mut);font-variant-numeric:tabular-nums}.cr.off .tt{text-decoration:line-through;color:var(--mut)}.bar button{margin-right:8px}
 </style></head><body><main>
 <h1>EPUB splits</h1>
-<p class="s">Pick an EPUB and get reading sessions under a word limit. Nothing is uploaded; it all runs on your phone.</p>
+<p class="s">Pick one or more EPUBs and get reading sessions under a word limit. Nothing is uploaded; it all runs on your phone.</p>
 <div class="card">
-<label for="f">EPUB file</label><input id="f" type="file" accept=".epub,application/epub+zip">
+<label for="f">EPUB files</label><input id="f" type="file" multiple accept=".epub,application/epub+zip">
 <label for="cap">Most words per session</label><input id="cap" type="number" value="29999" min="2000" step="1000">
 <div id="msg"></div></div>
-<div id="out" hidden>
-<div class="card"><strong id="bt"></strong><div id="meta" class="s"></div>
-<label>Checkpoints (the last chapter of each session, or ’chapter (Kindle %)’)</label>
-<textarea id="cp" readonly></textarea><button id="cb">Copy</button></div>
-<div class="card t"><table><thead><tr><th>#</th><th>Words</th><th>From–to</th><th>Checkpoint</th></tr></thead><tbody id="rows"></tbody></table></div>
-</div>
+<div id="all" class="card" hidden><strong>All books</strong><div class="s">One line per book: title, then its checkpoints</div>
+<textarea id="allta" readonly></textarea><button id="allcb">Copy all</button></div>
+<div id="books"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const WORD=/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
-const wc=h=>(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').match(WORD)||[]).length;
+const TA=document.createElement('textarea'),dent=s=>{TA.innerHTML=s;return TA.value};
+const wc=h=>(dent(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ')).match(WORD)||[]).length;
 const NUM={};'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w,i)=>NUM[w]=i+1);
 Object.assign(NUM,{thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90});
 const ROM=/^(?=[ivxlcdm])m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
@@ -47,14 +45,14 @@ function cls(raw){
  if(!t)return{k:'skip',t};
  if(BACK.test(t))return{k:'back',t};
  if(FRONT.test(t))return{k:'front',t};
- m=t.match(/^(?:book|part|volume|section)\b[\s.:—–-]*([a-z]+|\d+)?/i);
+ m=t.match(/^(?:book|part|volume|section|act)\b[\s.:—–-]*([a-z]+|\d+)?/i);
  if(m&&(!m[1]||toInt(m[1])!=null))return{k:'part',n:m[1]?toInt(m[1]):null,t};
  m=t.match(/^(?:chapter|ch\.?)\s*[.:—–-]*\s*([a-z]+(?:[- ][a-z]+)?|\d+)\b/i);
  if(m){let n=toInt(m[1]);if(n==null&&m[1].includes(' '))n=toInt(m[1].split(' ')[0]);if(n!=null)return{k:'chap',n,t}}
  m=t.match(/^(prologue|epilogue|introduction|preface|afterword|conclusion|postscript|coda|interlude|finale)\b/i);
  if(m)return{k:'named',t:m[1][0].toUpperCase()+m[1].slice(1).toLowerCase()};
  m=t.match(/^(\d{1,3}|[ivxlcdm]+)(?:\s*[.:)—–-]+\s*|\s+|$)/i);
- if(m&&!/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t.slice(m[0].length))&&!(m[1].length===1&&/[a-z]/i.test(m[1])&&!/^\w\s*[.:)—–-]/.test(t))){const n=toInt(m[1]);if(n!=null&&n<=300)return{k:'chap',n,t}}
+ if(m&&!/^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(t.slice(m[0].length))&&!(m[1].length===1&&/[a-z]/i.test(m[1])&&!/^\w\s*[.:)—–-]/.test(t))){const n=toInt(m[1]);if(n!=null&&n<=300)return{k:'chap',n,t}}
  m=t.match(/^([a-z]+(?:[- ][a-z]+)?)(?:\s*[.:—–]\s*|\s+-\s+)\S/i);
  if(m&&NUM[m[1].toLowerCase().split(/[- ]/)[0]]){const n=toInt(m[1]);if(n!=null)return{k:'chap',n,t}}
  if(/^[a-z]+(?:[- ][a-z]+)?$/i.test(t)&&NUM[t.toLowerCase().split(/[- ]/)[0]]&&toInt(t)!=null)return{k:'chap',n:toInt(t),t};
@@ -90,6 +88,7 @@ async function load(file){
   if(frag){const m=raws[i].search(new RegExp('<[^>]*\\b(?:id|name)=["\']'+frag.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'["\']'));if(m>0)off=wc(raws[i].slice(0,m))}
   ents.push({...cls(t.title),depth:t.depth,pos:cum[i]+off,raw:t.title})}
  ents.sort((a,b)=>a.pos-b.pos);
+ ents.forEach((e,i)=>{const n=ents[i+1],kw=/^(?:chapter|ch\.?)\b/i;if(e.k==='chap'&&!kw.test(e.t)&&n&&n.depth>e.depth&&n.k==='chap'&&kw.test(n.t))e.k='part'});
  ents.forEach((e,i)=>e.words=(i+1<ents.length?ents[i+1].pos:total)-e.pos);
  return{title,total,ents}
 }
@@ -108,56 +107,152 @@ function even(start,end,k,hard,cap){
   const c=near.length?near[0]:Math.round(Math.min(Math.max(ideal,lo),hi));cuts.push(c);prev=c}
  return cuts.concat(end)
 }
-function plan(ents,total,cap){
+function plan(ents,total,cap,minD,opt){opt=opt||{};const T=opt.T||total,inv=opt.inv||(x=>x),invS=opt.invS||inv;
  const isC=e=>['chap','named','titled'].includes(e.k),content=ents.filter(e=>isC(e)||e.k==='part');
  const agg=e=>{let j=ents.indexOf(e)+1;while(j<ents.length&&ents[j].depth>e.depth)j++;return(j<ents.length?ents[j].pos:total)-e.pos};
  const lv={};ents.forEach(e=>{if(isC(e))(lv[e.depth]=lv[e.depth]||[]).push(agg(e))});
  const body=total-(ents[0]?ents[0].pos:0)||1,ds=Object.keys(lv).map(Number).sort((a,b)=>a-b);let L=null;
- ds.forEach(d=>{const big=lv[d].filter(x=>x>=2500);if(big.length>=3&&big.reduce((a,b)=>a+b,0)>=.5*body)L=d});
- if(L==null){const ok=ds.filter(d=>lv[d].length>=3);if(ok.length)L=ok[0]}
+ ds.forEach(d=>{if(minD!=null)return;const big=lv[d].filter(x=>x>=2500);if(big.length>=3&&big.reduce((a,b)=>a+b,0)>=.5*body)L=d});
+ if(L==null){const ok=ds.filter(d=>lv[d].length>=3&&d>(minD==null?-1:minD));if(ok.length)L=ok[0]}
  let start=0,end=total;
  if(content.length&&content[0].pos<=.4*total){let le=0;for(const e of ents){if(['front','skip','back'].includes(e.k))le=e.pos+e.words;else break}start=content[0].pos-le>8000?le:content[0].pos}
  for(const e of ents)if(e.k==='back'&&e.pos>=.5*total&&!ents.some(x=>x.pos>e.pos&&((x.k==='chap'&&x.words>=1500)||(['part','named'].includes(x.k)&&x.words>=1000)))){end=e.pos;break}
  let i=ents.length,seen=false;
  while(i>0){const e=ents[i-1];if(['back','front','skip'].includes(e.k))seen=true;else if(!(seen&&e.k==='titled'&&e.words<1500))break;i--}
  if(i<ents.length&&seen&&ents[i].pos>=.5*total)end=Math.min(end,ents[i].pos);
+ if(opt.manual){start=0;end=total}
  let units=L==null?[]:ents.filter(e=>e.depth<=L&&e.pos>=start&&e.pos<end&&(isC(e)||e.k==='part'));
  let part=null,ord=0;
  units.forEach(u=>{if(u.k==='part'){ord++;part=u.n!=null?u.n:ord}u.part=part});
- const chs=units.filter(u=>u.k==='chap');
+ const chs=units.filter(u=>u.k==='chap'&&u.part!=null);
  const restarts=chs.some((b,i)=>i&&b.n<chs[i-1].n&&b.n<=3&&b.part!==chs[i-1].part);
  units.forEach(u=>{if(u.k==='chap')u.label=restarts&&u.part!=null?u.part+'.'+u.n:String(u.n);
   else if(u.k==='named')u.label=u.t;
-  else if(u.k==='titled'){const a=(u.t.match(/[\p{L}\p{N}]/gu)||[]).length;u.label=u.t.length<=38&&a>=3&&/^[\p{Lu}\d]/u.test(u.t)&&!(/^\d+$/.test(u.t))?u.t:null}});
+  else if(u.k==='titled'){const a=(u.t.match(/[\p{L}\p{N}]/gu)||[]).length;u.label=u.t.length<=38&&a>=3&&/^[\p{Lu}\d]/u.test(u.t)&&!(/^\d+$/.test(u.t))?u.t:((u.t.match(/^\p{L}+\s+(?:\d+|[IVXLC]+)\b/u)||[])[0]||null)}});
  const like=units.filter(u=>u.k!=='part'&&u.label);
- if(like.length<3){units=[];like.length=0}
+ if(like.length<3){if(L!=null&&ds.some(d=>d>L&&lv[d].length>=3))return plan(ents,total,cap,L,opt);units=[];like.length=0}
  const hard=[...new Set([start,end,...units.map(u=>u.pos)])].sort((a,b)=>a-b),bounds=[hard[0]];
  for(let j=1;j<hard.length;j++){const a=hard[j-1],g=hard[j]-a;if(g>cap){const n=Math.ceil(g/cap);for(let q=1;q<n;q++)bounds.push(Math.round(a+g*q/n))}bounds.push(hard[j])}
- let cuts=dp(bounds,cap).slice(1);
+ let cuts=dp(bounds,cap);
  const kmin=Math.max(1,Math.ceil((end-start)/cap));
  if(units.length&&cuts.length>kmin+1){const alt=even(start,end,kmin,hard,cap);if(alt)cuts=alt}
  if(!units.length){const alt=even(start,end,kmin,[],cap);if(alt)cuts=alt}
  const hs=new Set(hard),dup={};like.forEach(u=>{if(u.k==='chap')dup[u.label]=(dup[u.label]||0)+1});
- const pct=c=>Math.round(100*c/total)+'%',secs=[];let s=start;
+ const pct=c=>Math.round(100*inv(c)/T)+'%',secs=[];let s=start;
  for(const c of cuts){const prev=like.filter(u=>u.pos<c),u=prev[prev.length-1];let lab;
   if(!u)lab=pct(c);
   else if(c===end||hs.has(c)){lab=u.label;if(c===end&&!lab){const b=prev.filter(x=>x.k!=='titled');lab=b.length?b[b.length-1].label:pct(c)}
    if(u.k==='chap'&&dup[lab]>1)lab+=' ('+pct(c)+')'}
-  else lab=u.label&&(u.k==='chap'||(u.k==='titled'&&u.words<=1.5*cap))?u.label+' ('+pct(c)+')':pct(c);
-  secs.push({words:c-s,from:Math.round(100*s/total),to:Math.round(100*c/total),lab});s=c}
- return secs
+  else lab=u.label&&(u.k==='chap'||(u.k==='titled'&&agg(u)<=1.5*cap))?u.label+' ('+pct(c)+')':pct(c);
+  secs.push({words:c-s,from:Math.round(100*invS(s)/T),to:Math.round(100*inv(c)/T),lab});s=c}
+ secs.start=start;secs.end=end;return secs
 }
-let cur=null;
-async function go(){
- const f=$('#f').files[0];if(!f)return;$('#msg').textContent='Reading…';
- try{if(!cur||cur.name!==f.name)cur={name:f.name,data:await load(f)};
-  const cap=Math.max(2000,+$('#cap').value||29999),d=cur.data,secs=plan(d.ents,d.total,cap);
-  $('#bt').textContent=d.title;$('#meta').textContent=d.total.toLocaleString()+' words · '+secs.length+' sessions · '+(d.ents.length?d.ents.length+' contents entries':'no contents list, so percentages only');
-  $('#cp').value=secs.map(s=>s.lab).join(', ');
-  $('#rows').innerHTML=secs.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+s.words.toLocaleString()+'</td><td>'+s.from+'–'+s.to+'%</td><td>'+s.lab.replace(/</g,'&lt;')+'</td></tr>').join('');
-  $('#out').hidden=false;$('#msg').textContent=''}
- catch(e){$('#msg').textContent='Could not read that file as an EPUB.';console.error(e)}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+async function copyText(t){
+ try{await navigator.clipboard.writeText(t);return true}catch(e){}
+ const ta=el('textarea');ta.value=t;ta.readOnly=true;ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+ document.body.appendChild(ta);ta.focus();ta.select();ta.setSelectionRange(0,t.length);
+ let ok=false;try{ok=document.execCommand('copy')}catch(e){}
+ ta.remove();return ok
 }
-$('#f').addEventListener('change',()=>{cur=null;go()});$('#cap').addEventListener('change',go);
-$('#cb').addEventListener('click',()=>{const t=$('#cp').value;try{navigator.clipboard.writeText(t)}catch(e){$('#cp').select()}$('#cb').textContent='Copied';setTimeout(()=>$('#cb').textContent='Copy',1200)});
+function wireCopy(btn,ta){
+ const label=btn.textContent;
+ btn.addEventListener('click',async()=>{
+  const ok=await copyText(ta.value);
+  if(!ok){ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length)}
+  btn.textContent=ok?'Copied':'Copy failed, text selected';
+  setTimeout(()=>btn.textContent=label,ok?1200:2500)})
+}
+let books=[],run=0;
+const KIND={front:'front',back:'back',chap:'chapter',part:'part',named:'section',titled:'section',skip:'blank'};
+const getCap=()=>Math.max(2000,+$('#cap').value||29999);
+function rowsOf(b){
+ if(!b.rows){const e=b.data.ents,g=e.length?e[0].pos:0;
+  b.rows=(g>0?[{pseudo:1,raw:'Text before the first contents entry',k:'skip',depth:0,pos:0,words:g}]:[]).concat(e)}
+ return b.rows
+}
+function planBook(b,cap){
+ const d=b.data,rows=rowsOf(b);
+ if(!b.off){const s=plan(d.ents,d.total,cap);if(!b.auto)b.auto={start:s.start,end:s.end};return s}
+ const drop=[];rows.forEach((r,i)=>{if(b.off.has(i))drop.push({pos:r.pos,w:r.words})});
+ let cum=0;const cp=drop.map(r=>{const o={c:r.pos-cum,w:r.w};cum+=r.w;return o});
+ const total=d.total-cum;if(total<=0)return[];
+ const shift=p=>{let s=0;for(const r of drop){if(r.pos+r.w<=p)s+=r.w;else break}return s};
+ const ents=rows.filter((r,i)=>!r.pseudo&&!b.off.has(i)).map(r=>({...r,pos:r.pos-shift(r.pos)}));
+ ents.forEach((e,i)=>e.words=(i+1<ents.length?ents[i+1].pos:total)-e.pos);
+ const inv=x=>x+cp.reduce((a,r)=>r.c<x?a+r.w:a,0),invS=x=>x+cp.reduce((a,r)=>r.c<=x?a+r.w:a,0);
+ return plan(ents,total,cap,null,{manual:true,T:d.total,inv,invS})
+}
+function toggle(b,i,on){
+ const rows=rowsOf(b);
+ if(!b.off){b.off=new Set();rows.forEach((r,j)=>{if(!(r.pos>=b.auto.start&&r.pos<b.auto.end))b.off.add(j)})}
+ const dep=rows[i].depth;let j=i;
+ do{on?b.off.delete(j):b.off.add(j);j++}while(j<rows.length&&rows[j].depth>dep);
+ b.cap=null
+}
+function card(b,multi){
+ const cap=getCap(),c=el('div','card');b.node=c;
+ if(b.err){c.append(el('strong',0,b.name),el('div','s','Could not read that file as an EPUB.'));return{node:c}}
+ let secs;
+ try{if(b.cap!==cap){b.secs=planBook(b,cap);b.cap=cap}secs=b.secs}
+ catch(e){console.error(e);c.append(el('strong',0,b.name),el('div','s','Could not plan sessions for that file.'));return{node:c}}
+ const d=b.data,rows=rowsOf(b),cps=secs.map(s=>s.lab).join(', ');
+ const sel=secs.reduce((a,s)=>a+s.words,0);
+ c.append(el('strong',0,d.title),el('div','s',d.total.toLocaleString()+' words · '+secs.length+' sessions · '+(d.ents.length?d.ents.length+' contents entries':'no contents list, so percentages only')+(b.off?' · manual selection ('+sel.toLocaleString()+' words)':'')));
+ if(!secs.length)c.append(el('div','s','Nothing is selected. Tick some entries under Contents.'));
+ const ta=el('textarea');ta.readOnly=true;ta.value=cps;
+ const btn=el('button',0,'Copy');wireCopy(btn,ta);
+ const det=el('details');det.open=!multi;det.append(el('summary',0,'Session table'));
+ const w=el('div','t');
+ w.innerHTML='<table><thead><tr><th>#</th><th>Words</th><th>From–to</th><th>Checkpoint</th></tr></thead><tbody>'+secs.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+s.words.toLocaleString()+'</td><td>'+s.from+'–'+s.to+'%</td><td>'+esc(s.lab)+'</td></tr>').join('')+'</tbody></table>';
+ det.append(w);
+ c.append(el('label',0,'Checkpoints (the last chapter of each session, or ’chapter (Kindle %)’)'),ta,btn,det);
+ if(d.ents.length){
+  const cd=el('details');cd.open=!!(b.ui&&b.ui.open);
+  cd.append(el('summary',0,'Contents: include or exclude'+(b.off?' (manual)':' (automatic)')));
+  cd.addEventListener('toggle',()=>{(b.ui=b.ui||{}).open=cd.open});
+  cd.append(el('div','s','Unticked entries are left out of the session sizes. The automatic choice skips front and back matter. Ticking a heading also ticks what is under it.'));
+  const list=el('div','cl');
+  list.addEventListener('scroll',()=>{(b.ui=b.ui||{}).scroll=list.scrollTop});
+  rows.forEach((r,i)=>{
+   const on=b.off?!b.off.has(i):(r.pos>=b.auto.start&&r.pos<b.auto.end);
+   const lb=el('label','cr'+(on?'':' off'));lb.style.paddingLeft=(10+Math.min(r.depth,4)*14)+'px';
+   const cb=el('input');cb.type='checkbox';cb.checked=on;
+   cb.addEventListener('change',()=>{toggle(b,i,cb.checked);refresh(b)});
+   lb.append(cb,el('span','k',KIND[r.k]||r.k),el('span','tt',(r.raw||'').replace(/\s+/g,' ').trim()||'(untitled)'),el('span','n',r.words.toLocaleString()));
+   list.append(lb)});
+  const bar=el('div','bar'),all=el('button',0,'Include everything'),rs=el('button',0,'Reset to automatic');
+  all.addEventListener('click',()=>{b.off=new Set();b.cap=null;refresh(b)});
+  rs.addEventListener('click',()=>{b.off=null;b.cap=null;refresh(b)});
+  bar.append(all);if(b.off)bar.append(rs);
+  cd.append(list,bar);c.append(cd)}
+ return{node:c,line:secs.length?d.title+': '+cps:undefined}
+}
+function refresh(b){
+ const old=b.node,r=card(b,books.length>1);old.replaceWith(r.node);b.line=r.line;
+ const l=r.node.querySelector('.cl');if(l&&b.ui)l.scrollTop=b.ui.scroll||0;
+ updateAll()
+}
+function updateAll(){const lines=books.filter(b=>b.line).map(b=>b.line);$('#all').hidden=lines.length<2;$('#allta').value=lines.join('\n')}
+function render(){
+ const box=$('#books');box.textContent='';
+ books.forEach(b=>{const r=card(b,books.length>1);box.append(r.node);b.line=r.line});
+ updateAll()
+}
+async function pick(){
+ const files=[...$('#f').files],my=++run;books=[];render();
+ if(!files.length){$('#msg').textContent='';return}
+ for(let i=0;i<files.length;i++){
+  if(my!==run)return;
+  $('#msg').textContent=files.length>1?'Reading '+(i+1)+' of '+files.length+'…':'Reading…';
+  await new Promise(r=>setTimeout(r));
+  try{books.push({name:files[i].name,data:await load(files[i])})}
+  catch(e){console.error(e);books.push({name:files[i].name,err:1})}
+  if(my===run)render()
+ }
+ if(my===run)$('#msg').textContent=''
+}
+$('#f').addEventListener('change',pick);$('#cap').addEventListener('change',render);
+wireCopy($('#allcb'),$('#allta'));
 </script></main></body></html>
